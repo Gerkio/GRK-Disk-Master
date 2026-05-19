@@ -1,0 +1,5 @@
+customtkinter
+psutil
+wmi
+pywin32
+Pillow

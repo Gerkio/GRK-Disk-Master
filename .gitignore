@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.installed.cfg
+lib/
+lib64/
+
+# Virtual environment
+.venv/
+venv/
+env/
+ENV/
+
+# PyInstaller
+*.spec.bak
+*.manifest
+
+# Logs
+logs/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE / Editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Claude Code local settings (contain personal paths/permissions)
+.claude/settings.local.json
+.claude/
+
+# Compiled binaries and release artifacts
+dist/*.exe
+dist/*.rar
+dist/*.zip
+build/
+
+# Secrets / environment variables
+.env
+.env.*
+secrets.py
+config_local.py
