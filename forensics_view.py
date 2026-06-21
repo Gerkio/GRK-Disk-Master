@@ -14,42 +14,24 @@ existing implementation in main.py). This module is purely the new UI.
 from __future__ import annotations
 
 import customtkinter as ctk
-import tkinter as tk
 from tkinter import ttk, filedialog
 import threading
+import queue
 import time
 import json
 import os
 import io
-import hashlib
 from typing import Optional, Callable
 
 import theme as T
+from core.format import fmt_size as _fmt_size, fmt_duration as _fmt_duration, format_progress
+from core.results import filter_results, parse_size_filter
 import forensic_engine as FE
 
 
 # =============================================================
 #   Helpers
 # =============================================================
-
-def _fmt_size(n) -> str:
-    try:
-        n = int(n or 0)
-    except (TypeError, ValueError):
-        return '—'
-    if n >= 1024 ** 4: return f'{n / 1024 ** 4:.2f} TB'
-    if n >= 1024 ** 3: return f'{n / 1024 ** 3:.2f} GB'
-    if n >= 1024 ** 2: return f'{n / 1024 ** 2:.1f} MB'
-    if n >= 1024:      return f'{n / 1024:.0f} KB'
-    return f'{n} B'
-
-
-def _fmt_duration(s: float) -> str:
-    if s <= 0: return '—'
-    if s < 60:    return f'{int(s)}s'
-    if s < 3600:  return f'{int(s // 60)}m {int(s % 60)}s'
-    return f'{int(s // 3600)}h {int((s % 3600) // 60)}m'
-
 
 def _appdata_dir() -> str:
     base = os.environ.get('APPDATA') or os.path.expanduser('~')
@@ -1017,7 +999,7 @@ class RecoveryView(ctk.CTkFrame):
                 for t in scanner_ts:
                     t.join()
             except Exception as e:
-                self.after(0, lambda: self._ops.update(
+                self.after(0, lambda e=e: self._ops.update(
                     self._op_id, status='error', message=str(e)[:140]))
             finally:
                 self._running = False
@@ -1166,15 +1148,16 @@ class RecoveryView(ctk.CTkFrame):
         self._prog_bar.set(pct)
         prefix = '⏸ ' if self._paused else ''
         self._prog_lbl.configure(
-            text=(f'{prefix}{_fmt_size(done)} / {_fmt_size(total)}  ·  '
-                  f'{_fmt_size(int(speed))}/s  ·  ETA {_fmt_duration(eta)}  ·  '
-                  f'{p["files"]} archivos  ·  {pct*100:.1f}%'),
+            text=(prefix + format_progress(done, total, speed_bps=speed,
+                                            eta_s=eta, files=p["files"])
+                  + f'  ·  {pct * 100:.1f}%'),
             text_color=(T.COLORS['warning'] if self._paused
                           else T.COLORS['on_surface_var']))
         if self._op_id:
             self._ops.update(self._op_id,
                               progress=pct,
-                              message=f'{p["files"]} archivos · {_fmt_size(int(speed))}/s',
+                              message=format_progress(done, total, speed_bps=speed,
+                                                      files=p["files"]),
                               eta=eta)
         if self._running:
             self.after(250, self._update_progress)
@@ -1187,30 +1170,15 @@ class RecoveryView(ctk.CTkFrame):
         self._refresh_handle = self.after(120, self._refresh_view)
 
     def _refresh_view(self):
-        search = (self._search_var.get() or '').lower().strip()
-        type_f = self._type_var.get()
-        valid_only = self._valid_only.get()
         unit = self._sunit_var.get()
-        try: smin = float(self._smin_var.get()) * {'B': 1, 'KB': 1024, 'MB': 1024**2}[unit]
-        except Exception: smin = None
-        try: smax = float(self._smax_var.get()) * {'B': 1, 'KB': 1024, 'MB': 1024**2}[unit]
-        except Exception: smax = None
-
-        view: list[int] = []
-        for i, f in enumerate(self._found):
-            if type_f and type_f != '(todos)' and f.get('type') != type_f:
-                continue
-            if valid_only and not f.get('valid'):
-                continue
-            if smin is not None and f.get('size', 0) < smin:
-                continue
-            if smax is not None and f.get('size', 0) > smax:
-                continue
-            if search:
-                hay = f"{f.get('type','')} {f.get('md5','')} {f.get('sector','')} {f.get('offset',0):x}".lower()
-                if search not in hay:
-                    continue
-            view.append(i)
+        view = filter_results(
+            self._found,
+            search=self._search_var.get(),
+            type_filter=self._type_var.get(),
+            valid_only=self._valid_only.get(),
+            size_min=parse_size_filter(self._smin_var.get(), unit),
+            size_max=parse_size_filter(self._smax_var.get(), unit),
+        )
 
         if self._sort_col:
             keymap = {
@@ -2077,7 +2045,7 @@ class ImagesView(ctk.CTkFrame):
 
         hdr = ctk.CTkFrame(lib, fg_color='transparent')
         hdr.pack(fill='x', padx=14, pady=(12, 4))
-        ctk.CTkLabel(hdr, text=f'📁  Biblioteca de imágenes',
+        ctk.CTkLabel(hdr, text='📁  Biblioteca de imágenes',
                      font=T.TYPE['title'],
                      text_color=T.COLORS['on_surface']).pack(side='left')
         ctk.CTkLabel(hdr, text=self.LIBRARY_DIR,
