@@ -14,7 +14,11 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    # Bundle the i18n catalogs (loaded at runtime by core.i18n).
+    datas=[
+        ('core/locales/es.json', 'core/locales'),
+        ('core/locales/en.json', 'core/locales'),
+    ],
     hiddenimports=[
         # New v2 shell + sections (deferred imports inside _build_section)
         'app_v2',
@@ -31,8 +35,15 @@ a = Analysis(
         # Phase 7: async I/O reader + checkpoint persistence
         'async_reader',
         'scan_state',
-        # Legacy backend
+        # core/ — pure engine & helpers (sys_tools is lazily imported)
         'core.sys_tools',
+        'core.carving_engine',
+        'core.format',
+        'core.errors',
+        'core.results',
+        'core.preview',
+        'core.ntfs',
+        'core.i18n',
         # Pillow used for image previews and gallery thumbnails
         'PIL.Image',
         'PIL.ImageTk',
@@ -44,9 +55,19 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
+    # Trim dev/test-only stdlib modules from the bundle to reduce size.
+    # (UPX compression is enabled below via upx=True.)
     excludes=[
         'tkinter.test',
         'unittest',
+        'doctest',
+        'pdb',
+        'lib2to3',
+        'test',
+        'pydoc_data',
+        'pytest',
+        'ruff',
+        'mypy',
     ],
     noarchive=False,
     optimize=0,

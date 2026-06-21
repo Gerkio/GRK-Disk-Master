@@ -6,11 +6,11 @@ REM ============================================================
 REM  GRK Disk Master Pro v2 - launcher
 REM
 REM  Usage:
-REM    run_as_admin.bat                   Launch the v2 shell silently
+REM    run_as_admin.bat                   Launch the app silently
 REM    run_as_admin.bat /debug            Keep console open with stdout/stderr
-REM    run_as_admin.bat --classic         Launch the legacy v1 UI
-REM    run_as_admin.bat /debug --classic  Debug + classic
 REM    run_as_admin.bat /clean            Wipe __pycache__ and old logs, then exit
+REM
+REM  (The legacy --classic UI was removed in the Sprint-6 cleanup.)
 REM
 REM  The v2 shell handles graceful shutdown (Ctrl+W / Ctrl+Q / Alt+F4 / [X]):
 REM  active workers are signalled to cancel and given a brief grace period
