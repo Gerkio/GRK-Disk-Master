@@ -20,28 +20,10 @@ import tempfile
 from typing import Callable, Optional
 
 import theme as T
+from core.format import fmt_size as _fmt_size
 
 
 SUBPROCESS_FLAGS = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
-
-
-def _fmt_size(n) -> str:
-    try:
-        n = int(n or 0)
-    except (TypeError, ValueError):
-        return '—'
-    if n >= 1024 ** 4: return f'{n / 1024 ** 4:.2f} TB'
-    if n >= 1024 ** 3: return f'{n / 1024 ** 3:.2f} GB'
-    if n >= 1024 ** 2: return f'{n / 1024 ** 2:.1f} MB'
-    if n >= 1024:      return f'{n / 1024:.0f} KB'
-    return f'{n} B'
-
-
-def _fmt_duration(s: float) -> str:
-    if s <= 0: return '—'
-    if s < 60: return f'{int(s)}s'
-    if s < 3600: return f'{int(s // 60)}m {int(s % 60)}s'
-    return f'{int(s // 3600)}h {int((s % 3600) // 60)}m'
 
 
 # =============================================================

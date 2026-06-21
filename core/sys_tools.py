@@ -1,14 +1,12 @@
 
 import subprocess
-import shutil
 import json
-import threading
 import os
-import struct
 import logging
-from typing import Optional
 import wmi
 import pythoncom
+
+from core.format import fmt_size
 
 # ========================================
 # SUBPROCESS CONFIGURATION (Hide Windows)
@@ -66,15 +64,15 @@ class DiskSystem:
     Motor principal de operaciones de disco.
     Requiere privilegios de administrador para operaciones de bajo nivel.
     """
-    
+
     def __init__(self):
         logger.info("Inicializando DiskSystem...")
-        
+
         # Initialize COM for Thread Safety with WMI
         pythoncom.CoInitialize()
         self.c = wmi.WMI()
         self.wmi_root = None
-        
+
         try:
             # Namespace for Low-Level SMART Data
             self.wmi_root = wmi.WMI(namespace="root/wmi")
@@ -86,11 +84,11 @@ class DiskSystem:
         """Enumera todos los discos físicos del sistema."""
         disks = []
         logger.debug("Enumerando discos físicos...")
-        
+
         try:
             cmd = "Get-PhysicalDisk | Select-Object DeviceId, FriendlyName, Size, MediaType, BusType, HealthStatus, OperationalStatus | ConvertTo-Json"
             p = subprocess.run(["powershell", "-Command", cmd], capture_output=True, text=True, timeout=30, creationflags=SUBPROCESS_FLAGS)
-            
+
             style_map = {}
             try:
                 s_cmd = "Get-Disk | Select-Object Number, PartitionStyle | ConvertTo-Json"
@@ -119,22 +117,22 @@ class DiskSystem:
                     }
                     disks.append(disk_info)
                     logger.debug(f"Disco encontrado: {disk_info['model']} ({disk_info['index']})")
-                    
+
         except subprocess.TimeoutExpired:
             logger.error("Timeout al enumerar discos")
         except json.JSONDecodeError as e:
             logger.error(f"Error parseando JSON de PowerShell: {e}")
         except Exception as e:
             logger.exception(f"Error inesperado en get_physical_disks: {e}")
-            
+
         logger.info(f"Total discos encontrados: {len(disks)}")
         return disks
 
     def get_smart_data_raw(self, disk_index):
         """
         ROBUST SMART FETCH: Scans all WMI FailurePredictData entries.
-        Associations are tricky without PNPDeviceId mapping, so we return 
-        the data set that matches the drive index if possible, or the first valid set found 
+        Associations are tricky without PNPDeviceId mapping, so we return
+        the data set that matches the drive index if possible, or the first valid set found
         if we can't map strictly (better than nothing for diagnostics).
         """
         attributes = []
@@ -144,22 +142,22 @@ class DiskSystem:
             # 1. Intentar mapeo estricto via PNPDeviceID (Win32_DiskDrive -> PNP -> WMI Instance)
             # Esto es complejo. Fallback: Traer todo y mostrar.
             query = self.wmi_root.MSStorageDriver_FailurePredictData()
-            
+
             target_data = None
-            
+
             # Si hay varios discos, esto puede mezclar datos si no filtramos.
             # Intento de filtro simple: Los InstanceName suelen terminar en _0, _1 para IDE/SATA.
             # Ejemplo: ...IDE\DISK..._0 (Disco 0)
-            
+
             suffix = f"_{disk_index}"
-            
+
             for item in query:
                 name = getattr(item, "InstanceName", "").lower()
                 # Priorizar coincidencia exacta de indice
                 if name.endswith(suffix):
                     target_data = item.VendorSpecific
                     break
-            
+
             # Si no hubo coincidencia exacta (ej. USB drives o NVMe tienen nombres raros),
             # Tomamos el primero que tenga datos validos (asumiendo que el usuario está diagnosticando ese)
             if target_data is None and len(query) > 0:
@@ -173,21 +171,21 @@ class DiskSystem:
                     if len(entry) < 12: break
                     attr_id = entry[0]
                     if attr_id == 0: continue
-                    
+
                     # Decodificar
                     curr = entry[3]
                     worst = entry[4]
                     raw_val = int.from_bytes(entry[5:11], byteorder='little')
-                    
+
                     name = SMART_ATTRS.get(attr_id, f"Vendor_Attr_{attr_id}")
-                    
+
                     attributes.append({
                         "ID": attr_id, "Name": name, "Current": curr, "Worst": worst, "Raw": raw_val
                     })
 
         except Exception as e:
             logger.warning(f"SMART WMI Fail: {e}")
-            
+
         return attributes
 
     def get_disk_health_details(self, disk_index):
@@ -196,27 +194,27 @@ class DiskSystem:
         Uses multiple fallback methods for maximum compatibility.
         """
         details = {"Temperature": "N/A", "Wear": "N/A", "ReadErrors": "0", "Status": "OK", "Table": []}
-        
+
         logger.debug(f"Getting health details for disk {disk_index}")
-        
+
         # Method 1: Try WMI SMART (works for most SATA HDDs/SSDs)
         full_table = self.get_smart_data_raw(disk_index)
         if full_table:
             logger.debug(f"WMI SMART returned {len(full_table)} attributes")
             details["Table"] = full_table
             for row in full_table:
-                if row["ID"] == 194: 
+                if row["ID"] == 194:
                     details["Temperature"] = f"{row['Raw'] & 0xFF} °C"
                 if row["ID"] == 190:  # Airflow temp (backup)
                     if details["Temperature"] == "N/A":
                         details["Temperature"] = f"{row['Raw'] & 0xFF} °C"
-                if row["ID"] == 5 and row['Raw'] > 0: 
+                if row["ID"] == 5 and row['Raw'] > 0:
                     details["Status"] = "WARNING"
                 if row["ID"] == 9:  # Power On Hours
                     details["PowerOnHours"] = row['Raw']
         else:
             logger.debug("WMI SMART returned no data, trying PowerShell fallbacks")
-        
+
         # Method 2: PowerShell - Try different selectors
         if details["Temperature"] == "N/A":
             try:
@@ -240,34 +238,34 @@ if ($disk) {{
 """
                 r = subprocess.run(["powershell", "-Command", cmd], capture_output=True, text=True, timeout=15, creationflags=SUBPROCESS_FLAGS)
                 logger.debug(f"PowerShell output: {r.stdout[:200] if r.stdout else 'empty'}")
-                
+
                 if r.stdout.strip() and r.stdout.strip() != "null" and "{" in r.stdout:
                     d = json.loads(r.stdout)
-                    
+
                     t = d.get("Temperature")
                     if t and isinstance(t, (int, float)) and 0 < t < 100:
                         details["Temperature"] = f"{int(t)} °C"
-                    
+
                     w = d.get("Wear")
                     if w is not None and isinstance(w, (int, float)):
                         details["Wear"] = f"{100-int(w)}%"
-                    
+
                     poh = d.get("PowerOnHours")
                     if poh and isinstance(poh, (int, float)):
                         details["PowerOnHours"] = int(poh)
-                    
+
                     # Read Errors
                     err = d.get("ReadErrorsTotal")
                     if err is not None and isinstance(err, (int, float)):
                         details["ReadErrors"] = str(int(err))
-                        
+
                     hs = d.get("HealthStatus")
                     if hs:
                         details["Status"] = hs
-                        
+
             except Exception as e:
                 logger.debug(f"PowerShell method 2 failed: {e}")
-        
+
         # Method 3: Direct Get-PhysicalDisk by index
         if details["Temperature"] == "N/A":
             try:
@@ -280,7 +278,7 @@ if ($disk) {{
                         details["Status"] = hs
             except Exception as e:
                 logger.debug(f"PowerShell method 3 failed: {e}")
-        
+
         # Method 4: Use wmic for temperature (legacy but works)
         if details["Temperature"] == "N/A":
             try:
@@ -296,7 +294,7 @@ if ($disk) {{
                             details["Temperature"] = f"{int(temp_c)} °C"
             except Exception as e:
                 logger.debug(f"WMIC temperature failed: {e}")
-        
+
         # Create minimal table if we have some data
         if not details["Table"]:
             if details["Temperature"] != "N/A":
@@ -306,12 +304,12 @@ if ($disk) {{
                         "ID": 194, "Name": "Temperature", "Current": 100, "Worst": 100, "Raw": temp_val
                     })
                 except: pass
-            
+
             if details.get("PowerOnHours"):
                 details["Table"].append({
                     "ID": 9, "Name": "Power_On_Hours", "Current": 100, "Worst": 100, "Raw": details["PowerOnHours"]
                 })
-            
+
             # Add placeholder if table is still empty
             if not details["Table"]:
                 details["Table"].append({
@@ -338,7 +336,7 @@ if ($disk) {{
                     part_size = x.get("Size", 0)
                     used = 0
                     free = 0
-                    
+
                     # Get used space from volume if it has a drive letter
                     if letter:
                         try:
@@ -351,12 +349,12 @@ if ($disk) {{
                                 used = vol_size - free if vol_size > free else 0
                         except:
                             used = part_size  # Fallback: assume partition size = used
-                    
+
                     ps.append({
-                        "number": x.get("PartitionNumber"), 
-                        "letter": letter, 
-                        "size": part_size, 
-                        "type": x.get("Type"), 
+                        "number": x.get("PartitionNumber"),
+                        "letter": letter,
+                        "size": part_size,
+                        "type": x.get("Type"),
                         "offline": x.get("IsOffline"),
                         "offset": x.get("Offset", 0),
                         "used": used,
@@ -383,12 +381,8 @@ if ($disk) {{
         return vols
 
     def format_size(self, size_bytes):
-        if not size_bytes: return "0 B"
-        s = float(size_bytes)
-        for u in ["B","KB","MB","GB","TB"]:
-            if s<1024: return f"{s:.2f} {u}"
-            s/=1024
-        return f"{s:.2f} PB"
+        # Delegates to the canonical formatter (single source of truth).
+        return fmt_size(size_bytes)
 
     # --- REPAIR OPS ---
     def scan_drive_sectors(self, letter):
@@ -396,7 +390,7 @@ if ($disk) {{
         return subprocess.Popen(f"chkdsk {letter} /scan /perf", shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=SUBPROCESS_FLAGS)
 
     def factories(self): pass # Placeholder if needed
-    
+
     def clear_read_only(self, idx):
         subprocess.run(["powershell", f"Set-Disk {idx} -IsReadOnly $false"], capture_output=True, creationflags=SUBPROCESS_FLAGS)
     def initialize_disk(self, idx):
@@ -407,12 +401,12 @@ if ($disk) {{
     def read_disk_bytes(self, idx: int, n: int = 512, offset: int = 0) -> bytes | None:
         """
         Lee `n` bytes crudos desde el disco físico `idx` comenzando en `offset`.
-        
+
         Args:
             idx: Índice del disco físico (0, 1, 2...)
             n: Cantidad de bytes a leer (default 512 = 1 sector)
             offset: Posición en bytes desde donde empezar a leer
-            
+
         Returns:
             bytes si éxito, None si error
         """
@@ -427,7 +421,7 @@ if ($disk) {{
             return None  # Disco no existe
         except Exception:
             return None
-    
+
     def shrink_partition(self, letter, size_target):
         # Implementation relying on PowerShell Resize-Partition logic
         try:
@@ -437,12 +431,12 @@ if ($disk) {{
            r1 = subprocess.run(["powershell", "-Command", c1], capture_output=True, text=True, creationflags=SUBPROCESS_FLAGS)
            curr = json.loads(r1.stdout).get("Size")
            target = int(curr) - int(size_target) # size_target is bytes to remove
-           
+
            c2 = f"Resize-Partition -DriveLetter {letter} -Size {target} -Confirm:$false"
            r2 = subprocess.run(["powershell", "-Command", c2], capture_output=True, text=True, creationflags=SUBPROCESS_FLAGS)
            return r2.returncode==0, r2.stderr
         except Exception as e: return False, str(e)
-    
+
     def delete_partition(self, idx, num):
         c = f"Remove-Partition -DiskNumber {idx} -PartitionNumber {num} -Confirm:$false"
         subprocess.run(["powershell", "-Command", c], capture_output=True, creationflags=SUBPROCESS_FLAGS)

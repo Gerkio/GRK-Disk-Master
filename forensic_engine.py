@@ -1,89 +1,50 @@
 """
-Forensic engine — convenience wrappers over the methods defined on
-DiskManagerApp in main.py.
+Forensic engine facade.
 
-Why a wrapper rather than a re-export?
-The carving/validation logic was implemented as @staticmethod / @classmethod
-plus a couple of regular instance methods on DiskManagerApp. The legacy UI
-still depends on those methods being on the class. Rather than duplicate
-~700 lines of well-tested engine code (single source of truth) or refactor
-both call sites at once, we expose a thin proxy here that lets the new
-shell call the engine using ordinary functions, while leaving main.py
-untouched. Phase 6 polish can collapse this into a proper module.
+The carving/validation/scan logic now lives in `core.carving_engine` as a
+pure, GUI-free module (single source of truth). This module is a thin
+compatibility facade that:
+
+  * re-exports the engine's public surface under the names the rest of the
+    app and the tests already use, and
+  * hosts `run_parallel_scan_v2`, the async-I/O scan orchestrator (Phase 7),
+    which is the scan path the v2 UI actually uses.
+
+Previously this wrapped `main.DiskManagerApp`, which pulled customtkinter into
+anything importing the engine. That dependency is gone — importing this module
+(or `core.carving_engine`) no longer requires a GUI stack.
 """
 from __future__ import annotations
 
-from main import DiskManagerApp as _E
+import hashlib as _hashlib
+import queue as _queue
+import threading as _threading
+import time as _time
 
+from core import carving_engine as _ce
 
-# Public re-exports (class attributes / true static methods)
-FILE_SIGNATURES         = _E.FILE_SIGNATURES
-CUSTOM_VALIDATORS       = _E._CUSTOM_VALIDATORS
-identify_special        = _E._identify_special          # static
-smart_audio_size        = _E._smart_audio_size          # static
-validate_audio          = _E._validate_audio            # static
-mp3_frame_walk          = _E._mp3_frame_walk            # static
-adts_walk               = _E._adts_walk                 # static
-flac_walk               = _E._flac_walk                 # static
-ogg_walk                = _E._ogg_walk                  # static
-mp4_walk                = _E._mp4_walk                  # static
-scan_block_for_matches  = _E._scan_block_for_matches    # static
+# ---- Public re-exports (single source of truth: core.carving_engine) --------
+FILE_SIGNATURES = _ce.FILE_SIGNATURES
+CUSTOM_VALIDATORS = _ce._CUSTOM_VALIDATORS
+identify_special = _ce._identify_special
+smart_audio_size = _ce._smart_audio_size
+validate_audio = _ce._validate_audio
+mp3_frame_walk = _ce._mp3_frame_walk
+adts_walk = _ce._adts_walk
+flac_walk = _ce._flac_walk
+ogg_walk = _ce._ogg_walk
+mp4_walk = _ce._mp4_walk
+scan_block_for_matches = _ce._scan_block_for_matches
+build_scan_index = _ce._build_scan_index
+classify_recovered = _ce._classify_recovered
 
-
-def build_scan_index(allowed_types=None):
-    """classmethod wrapper."""
-    return _E._build_scan_index(allowed_types)
-
-
-# `_classify_recovered` and `_run_parallel_scan` were defined as instance methods
-# but only access class-level attributes through `self`. Wrap them with a tiny
-# proxy that exposes the same surface so they can run without a real
-# DiskManagerApp instance (which we can't create — only one ctk.CTk root allowed).
-class _Proxy:
-    FILE_SIGNATURES         = _E.FILE_SIGNATURES
-    _CUSTOM_VALIDATORS      = _E._CUSTOM_VALIDATORS
-    _identify_special       = staticmethod(_E._identify_special)
-    _smart_audio_size       = staticmethod(_E._smart_audio_size)
-    _validate_audio         = staticmethod(_E._validate_audio)
-    _scan_block_for_matches = staticmethod(_E._scan_block_for_matches)
-
-    # classmethod from main; rebound here
-    @classmethod
-    def _build_scan_index(cls, allowed_types=None):
-        return _E._build_scan_index(allowed_types)
-
-    # These two are imported as plain function objects so Python's descriptor
-    # protocol binds `self=_proxy_instance` when accessed via an instance.
-    _classify_recovered = _E._classify_recovered
-    _run_parallel_scan  = _E._run_parallel_scan
-
-
-_proxy = _Proxy()
-
-
-def classify_recovered(file_data, info):
-    return _proxy._classify_recovered(file_data, info)
-
-
-def run_parallel_scan(disk_index, max_bytes, allowed_types,
-                      n_workers, block_mb, on_match, on_progress, cancel_flag):
-    """Legacy entry point (sync I/O, no LBA range, no pause). Kept for the
-    classic UI. New code should call run_parallel_scan_v2()."""
-    return _proxy._run_parallel_scan(disk_index, max_bytes, allowed_types,
-                                      n_workers, block_mb, on_match, on_progress,
-                                      cancel_flag)
+# Legacy sync-I/O scan (classic UI). New code should call run_parallel_scan_v2().
+run_parallel_scan = _ce._run_parallel_scan
 
 
 # ====================================================================
 #   Phase 7: async-I/O scan engine with LBA range + pause/resume
 # ====================================================================
-# Separate function so the legacy code path is untouched.
-import threading as _threading
-import queue as _queue
-import hashlib as _hashlib
-import time as _time
-
-
 def run_parallel_scan_v2(disk_index, start_byte, end_byte, allowed_types,
                           n_workers, block_mb, on_match, on_progress,
                           cancel_flag, pause_flag=None):
@@ -104,7 +65,7 @@ def run_parallel_scan_v2(disk_index, start_byte, end_byte, allowed_types,
     Returns (reader_thread, scanner_threads). Caller joins or relies on
     cancel_flag to stop early.
     """
-    direct_sigs, container_patterns = _E._build_scan_index(allowed_types)
+    direct_sigs, container_patterns = _ce._build_scan_index(allowed_types)
     block_size = max(1, block_mb) * 1024 * 1024
     overlap = 64
     disk_path = f"\\\\.\\PhysicalDrive{disk_index}"
@@ -123,9 +84,16 @@ def run_parallel_scan_v2(disk_index, start_byte, end_byte, allowed_types,
     def reader():
         try:
             from async_reader import make_reader
+            # Matching is GIL-bound (measured ~47 MB/s single-thread-effective),
+            # so extra scanner threads don't speed up CPU work. Instead we keep
+            # more reads in flight to saturate SSD/NVMe bandwidth and overlap I/O
+            # with scanning — capped so in-flight buffers stay within ~128 MB of
+            # RAM regardless of block size. See bench/bench_carving.py.
+            inflight_cap = max(2, (128 * 1024 * 1024) // block_size)
+            queue_depth = max(2, min(n_workers * 2, inflight_cap))
             reader_obj = make_reader(disk_path, int(start_byte), int(end_byte),
                                        block_size=block_size,
-                                       queue_depth=max(2, n_workers))
+                                       queue_depth=queue_depth)
             try:
                 reader_obj.open()
                 for offset, data in reader_obj.iter_blocks(cancel_flag, pause_flag):
@@ -181,7 +149,7 @@ def run_parallel_scan_v2(disk_index, start_byte, end_byte, allowed_types,
                 scan_base = base - len(tail)
                 block_end = base + len(block)
 
-                matches = _E._scan_block_for_matches(
+                matches = _ce._scan_block_for_matches(
                     scan_data, scan_base, direct_sigs, container_patterns)
 
                 next_safe_offset = 0
@@ -214,7 +182,7 @@ def run_parallel_scan_v2(disk_index, start_byte, end_byte, allowed_types,
                             continue
                         file_data = scan_data[rel_off:] + extra
 
-                    actual_size, is_valid = _proxy._classify_recovered(file_data, info)
+                    actual_size, is_valid = _ce._classify_recovered(file_data, info)
                     if actual_size <= 0:
                         continue
 

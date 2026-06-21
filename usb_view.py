@@ -20,24 +20,14 @@ import json
 import time
 import webbrowser
 from tkinter import filedialog
-from typing import Optional, Callable
+from typing import Optional
 
 import theme as T
+from core.format import fmt_size as _fmt_size
 from stepper import Stepper
 
 
 SUBPROCESS_FLAGS = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
-
-
-def _fmt_size(n) -> str:
-    try:
-        n = int(n or 0)
-    except (TypeError, ValueError):
-        return '—'
-    if n >= 1024 ** 3: return f'{n / 1024 ** 3:.2f} GB'
-    if n >= 1024 ** 2: return f'{n / 1024 ** 2:.1f} MB'
-    if n >= 1024:      return f'{n / 1024:.0f} KB'
-    return f'{n} B'
 
 
 # Curated list of ISO download targets (icon, name, url, color group)
@@ -537,8 +527,8 @@ class _CreateStep(ctk.CTkFrame):
         ConfirmInline(self,
                        icon='🔥',
                        title='Confirmar grabación',
-                       message=(f'Se BORRARÁ todo el contenido del USB seleccionado y se '
-                                f'sobrescribirá con la ISO. Esta operación es irreversible.'),
+                       message=('Se BORRARÁ todo el contenido del USB seleccionado y se '
+                                'sobrescribirá con la ISO. Esta operación es irreversible.'),
                        confirm_label='Iniciar',
                        confirm_color=T.COLORS['error'],
                        typed_phrase=f'GRABAR-{self._state.usb_index}',
