@@ -27,9 +27,11 @@ import tkinter as tk
 from tkinter import ttk
 import threading
 import time
-from typing import Optional, Callable, Any
+from typing import Optional, Callable
 
 import theme as T
+from core.errors import humanize_error
+from core.format import fmt_size as _fmt_size
 
 
 # =============================================================
@@ -102,18 +104,6 @@ class DiskDataLoader:
 # =============================================================
 #   Helpers
 # =============================================================
-
-def _fmt_size(n) -> str:
-    try:
-        n = int(n or 0)
-    except (TypeError, ValueError):
-        return '—'
-    if n >= 1024 ** 4: return f'{n / 1024 ** 4:.2f} TB'
-    if n >= 1024 ** 3: return f'{n / 1024 ** 3:.2f} GB'
-    if n >= 1024 ** 2: return f'{n / 1024 ** 2:.1f} MB'
-    if n >= 1024:      return f'{n / 1024:.0f} KB'
-    return f'{n} B'
-
 
 def _health_color(status: str) -> tuple[str, str]:
     """Return (bg_color, text_color) for a health status string."""
@@ -1446,13 +1436,15 @@ class Inspector(ctk.CTkFrame):
     def _confirm_initialize(self):
         if not self._current_disk:
             return
+        idx = self._current_disk['index']
         ConfirmInline(self,
                         icon='⤢',
                         title='Inicializar disco',
-                        message=(f'Inicializará el Disco {self._current_disk["index"]} '
+                        message=(f'Inicializará el Disco {idx} '
                                  f'como GPT. Si tiene datos existentes, se perderán.'),
                         confirm_label='Inicializar',
                         confirm_color=T.COLORS['warning'],
+                        typed_phrase=f'INICIAR-{idx}',
                         on_confirm=lambda: self._actions.initialize_disk(self._current_disk))
 
     def _confirm_factory_reset(self):
@@ -1555,22 +1547,28 @@ class DiskSectionView(ctk.CTkFrame):
                 from core.sys_tools import DiskSystem
                 sys_tool = DiskSystem()
             except Exception as e:
-                self.after(0, lambda: self._on_backend_error(str(e)))
+                self.after(0, lambda e=e: self._on_backend_error(str(e)))
                 return
             self.after(0, lambda: self._on_backend_ready(sys_tool))
         threading.Thread(target=_w, daemon=True).start()
 
     def _on_backend_error(self, msg):
         self._inspector_placeholder.destroy()
+        friendly, hint = humanize_error(msg)
         err = ctk.CTkFrame(self, fg_color=T.COLORS['surface'])
         err.grid(row=0, column=1, sticky='nsew')
         ctk.CTkLabel(err, text='❌  Error al cargar el motor de discos',
                      font=T.TYPE['title'],
-                     text_color=T.COLORS['error']).place(relx=0.5, rely=0.45, anchor='center')
-        ctk.CTkLabel(err, text=msg[:280],
+                     text_color=T.COLORS['error']).place(relx=0.5, rely=0.42, anchor='center')
+        ctk.CTkLabel(err, text=friendly[:280],
                      font=T.TYPE['body'],
-                     text_color=T.COLORS['on_surface_var'],
-                     wraplength=520).place(relx=0.5, rely=0.55, anchor='center')
+                     text_color=T.COLORS['on_surface'],
+                     wraplength=520).place(relx=0.5, rely=0.52, anchor='center')
+        if hint:
+            ctk.CTkLabel(err, text='💡  ' + hint,
+                         font=T.TYPE['caption'],
+                         text_color=T.COLORS['on_surface_var'],
+                         wraplength=520).place(relx=0.5, rely=0.60, anchor='center')
 
     def _on_backend_ready(self, sys_tool):
         self._sys = sys_tool
@@ -1713,19 +1711,25 @@ class HealthSectionView(ctk.CTkFrame):
                     healths.append((d, h))
                 self.after(0, lambda: self._render(healths))
             except Exception as e:
-                self.after(0, lambda: self._render_error(str(e)))
+                self.after(0, lambda e=e: self._render_error(str(e)))
         threading.Thread(target=_w, daemon=True).start()
 
     def _render_error(self, msg):
         for w in self._scroll.winfo_children():
             w.destroy()
+        friendly, hint = humanize_error(msg)
         ctk.CTkLabel(self._scroll, text='❌  Error',
                      font=T.TYPE['title'],
                      text_color=T.COLORS['error']).pack(anchor='w', pady=(20, 4))
-        ctk.CTkLabel(self._scroll, text=msg,
+        ctk.CTkLabel(self._scroll, text=friendly,
                      font=T.TYPE['body'],
-                     text_color=T.COLORS['on_surface_var'],
+                     text_color=T.COLORS['on_surface'],
                      wraplength=720).pack(anchor='w')
+        if hint:
+            ctk.CTkLabel(self._scroll, text='💡  ' + hint,
+                         font=T.TYPE['caption'],
+                         text_color=T.COLORS['on_surface_var'],
+                         wraplength=720).pack(anchor='w', pady=(6, 0))
 
     def _render(self, healths: list):
         for w in self._scroll.winfo_children():

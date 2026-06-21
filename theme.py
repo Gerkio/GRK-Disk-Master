@@ -7,8 +7,9 @@ and don't expose listeners. apply_theme() mutates the shared COLORS dict in
 place (so module-level imports stay valid) and configures CTk's appearance
 mode. The new theme takes effect for every widget built after the call.
 """
-import customtkinter as ctk
 from tkinter import ttk
+
+import customtkinter as ctk
 
 # ============================================================
 #  Palettes
@@ -164,6 +165,51 @@ def apply_theme(name: str):
         ctk.set_appearance_mode('Light' if name == 'light' else 'Dark')
     except Exception:
         pass
+
+
+# ============================================================
+#  Live theme switching (ThemeManager)
+# ============================================================
+# CTk widgets capture colors at construction, so a full live repaint needs
+# widgets to be rebuilt or to re-read COLORS on notify. This registry provides
+# the subscribe/notify hook; ttk-based widgets (Treeviews/scrollbars) repaint
+# live via apply_ttk_theme(). Already-built ctk widgets that don't subscribe
+# still need a rebuild — kept honest in the UI messaging.
+_subscribers: list = []
+
+
+def subscribe(callback):
+    """Register a no-arg callback invoked after each apply_theme_live().
+    Returns an unsubscribe function. The callback should re-read COLORS and
+    restyle whatever it owns."""
+    if callback not in _subscribers:
+        _subscribers.append(callback)
+
+    def _unsub():
+        if callback in _subscribers:
+            _subscribers.remove(callback)
+    return _unsub
+
+
+def apply_theme_live(name: str, root=None):
+    """Switch palette and propagate to the running UI without a restart:
+    mutate COLORS, restyle ttk (live for Treeviews) and notify subscribers.
+    Returns the number of subscribers notified."""
+    apply_theme(name)
+    if root is not None:
+        try:
+            apply_ttk_theme(root)
+        except Exception:
+            pass
+    notified = 0
+    for cb in list(_subscribers):
+        try:
+            cb()
+            notified += 1
+        except Exception:
+            pass
+    return notified
+
 
 # ============================================================
 #  Spacing / radius / motion

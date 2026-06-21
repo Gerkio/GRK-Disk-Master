@@ -31,9 +31,11 @@ import json
 import os
 import sys
 import ctypes
-from typing import Callable, Optional
+from typing import Callable
 
 import theme as T
+from core import i18n
+from core.format import fmt_size as _fmt_size, fmt_duration as _fmt_duration
 
 
 # =============================================================
@@ -54,6 +56,7 @@ SETTINGS_PATH = os.path.join(_settings_dir(), 'settings.json')
 
 DEFAULTS = {
     'theme':             'dark',
+    'language':          'es',           # 'es' | 'en'
     'mode':              'beginner',     # 'beginner' | 'advanced'
     'last_section':      'disks',
     'sidebar_collapsed': False,
@@ -227,21 +230,6 @@ def _is_admin() -> bool:
         return False
 
 
-def _fmt_size(n: int) -> str:
-    if n >= 1024 ** 4: return f'{n / (1024 ** 4):.2f} TB'
-    if n >= 1024 ** 3: return f'{n / (1024 ** 3):.2f} GB'
-    if n >= 1024 ** 2: return f'{n / (1024 ** 2):.1f} MB'
-    if n >= 1024:      return f'{n / 1024:.0f} KB'
-    return f'{n} B'
-
-
-def _fmt_duration(s: float) -> str:
-    if s <= 0: return '—'
-    if s < 60:    return f'{int(s)}s'
-    if s < 3600:  return f'{int(s // 60)}m {int(s % 60)}s'
-    return f'{int(s // 3600)}h {int((s % 3600) // 60)}m'
-
-
 class Tooltip:
     """Lightweight hover tooltip — CTk has no native one."""
 
@@ -406,7 +394,7 @@ class Sidebar(ctk.CTkFrame):
 
         # Primary sections
         for key, icon, label, tooltip in SECTIONS:
-            self._add_item(key, icon, label, tooltip)
+            self._add_item(key, icon, i18n.t(label), i18n.t(tooltip))
 
         # Spacer
         spacer = ctk.CTkFrame(self, fg_color='transparent')
@@ -418,7 +406,7 @@ class Sidebar(ctk.CTkFrame):
 
         # Utility sections
         for key, icon, label, tooltip in UTIL_SECTIONS:
-            self._add_item(key, icon, label, tooltip)
+            self._add_item(key, icon, i18n.t(label), i18n.t(tooltip))
 
         # Collapse toggle
         self._toggle_btn = ctk.CTkButton(
@@ -847,8 +835,8 @@ class SettingsView(ctk.CTkFrame):
 
         # Theme picker
         theme_card = self._card(scroll, 'Tema',
-                                 'La paleta se aplica al reiniciar la app. '
-                                 'Material 3 con tres variantes.')
+                                 'Se aplica al instante; reinicia para un repintado '
+                                 'completo. Material 3 con tres variantes.')
         theme_var = ctk.StringVar(value=self._settings.get('theme', 'dark'))
 
         def _on_theme():
@@ -856,8 +844,9 @@ class SettingsView(ctk.CTkFrame):
             cur = self._settings.get('theme', 'dark')
             self._settings.set('theme', new)
             if new != cur:
+                T.apply_theme_live(new, self.winfo_toplevel())
                 self._op.toast(
-                    f'Tema {new} guardado — reinicia la app para aplicarlo.',
+                    f'Tema {new} aplicado · reinicia para un repintado completo.',
                     kind='info')
 
         opts = [('dark',          '🌙  Oscuro'),
@@ -876,6 +865,29 @@ class SettingsView(ctk.CTkFrame):
                      font=T.TYPE['caption'],
                      text_color=T.COLORS['outline']).pack(anchor='w',
                                                              padx=16, pady=(0, 16))
+
+        # Language picker
+        lang_card = self._card(scroll, i18n.t('Idioma'),
+                                'Se aplica al reiniciar la app.')
+        lang_var = ctk.StringVar(value=self._settings.get('language', 'es'))
+
+        def _on_lang():
+            new = lang_var.get()
+            cur = self._settings.get('language', 'es')
+            self._settings.set('language', new)
+            if new != cur:
+                self._op.toast(
+                    f'Idioma «{new}» guardado · reinicia para aplicarlo.',
+                    kind='info')
+
+        lrow = ctk.CTkFrame(lang_card, fg_color='transparent')
+        lrow.pack(anchor='w', padx=16, pady=(0, 16))
+        for v, lbl in [('es', '🇪🇸  Español'), ('en', '🇬🇧  English')]:
+            ctk.CTkRadioButton(lrow, text=lbl, variable=lang_var, value=v,
+                               font=T.TYPE['body'],
+                               text_color=T.COLORS['on_surface'],
+                               radiobutton_width=14, radiobutton_height=14,
+                               command=_on_lang).pack(side='left', padx=8)
 
         # Storage card
         store_card = self._card(scroll, 'Almacenamiento de configuración', '')
@@ -1081,6 +1093,7 @@ class GRKApp(ctk.CTk):
         self.settings = SettingsManager()
         # Apply theme BEFORE anything is built — CTk widgets capture colors at
         # construction so live re-themeing is not possible.
+        i18n.set_language(self.settings.get('language', 'es'))
         T.apply_theme(self.settings.get('theme', 'dark'))
         self.ops = OperationManager()
 
@@ -1258,10 +1271,11 @@ class GRKApp(ctk.CTk):
         self.settings.set('theme', theme_key)
         if prev == theme_key:
             self.ops.toast(f'Tema ya activo: {theme_key}', kind='info')
-        else:
-            self.ops.toast(
-                f'Tema {theme_key} guardado — reinicia la app para aplicar.',
-                kind='info')
+            return
+        T.apply_theme_live(theme_key, self)
+        self.ops.toast(
+            f'Tema {theme_key} aplicado · reinicia para un repintado completo.',
+            kind='info')
 
     def _open_path(self, path):
         try:
