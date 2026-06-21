@@ -24,8 +24,9 @@ returning False blocks the transition.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import customtkinter as ctk
-from typing import Callable, Optional
 
 import theme as T
 
@@ -85,7 +86,7 @@ class Stepper(ctk.CTkFrame):
     """
 
     def __init__(self, parent, steps: list[tuple[str, str, Callable]],
-                 *, on_finish: Optional[Callable] = None,
+                 *, on_finish: Callable | None = None,
                  finish_label: str = 'Finalizar',
                  prev_label: str = '← Anterior',
                  next_label: str = 'Siguiente →'):
@@ -113,7 +114,7 @@ class Stepper(ctk.CTkFrame):
         rail.grid_columnconfigure(tuple(i for i in range(len(self._steps) * 2 - 1)),
                                     weight=1, uniform='r')
 
-        for i, (key, label, _) in enumerate(self._steps):
+        for i, (_key, label, _) in enumerate(self._steps):
             ind = StepIndicator(rail, i + 1, label)
             ind.grid(row=0, column=i * 2, sticky='ew')
             self._indicators.append(ind)

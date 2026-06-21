@@ -1,0 +1,93 @@
+[project]
+name = "grk-disk-master"
+version = "2.0.0"
+description = "GRK Disk Master Pro — herramienta de gestión de discos y recuperación forense de datos para Windows."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "GRK Studio" }]
+
+# Human-readable dependency declaration. Exact pins live in requirements.txt
+# (the lockfile used for reproducible PyInstaller builds).
+dependencies = [
+    "customtkinter>=5.2,<6",
+    "psutil>=7,<8",
+    "WMI>=1.5,<2",
+    "pywin32>=306",
+    "Pillow>=10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.10",
+]
+
+[project.urls]
+Repository = "https://github.com/Gerkio/GRKDataRecovery"
+
+# ----------------------------------------------------------------------------
+# Ruff — linter + formatter
+# Baseline policy: real-bug rules (pyflakes/pycodestyle errors) are enforced
+# repo-wide. Style/modernization rules (isort, pyupgrade, bugbear) are enabled
+# but ignored on the large legacy modules so the baseline stays green; new code
+# under core/ and tests/ is held to the full set. Tighten as legacy is refactored.
+# ----------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+extend-exclude = [".venv", "build", "dist", "logs", "bench"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W", "I", "UP", "B"]
+ignore = [
+    "E701",  # one-liner `if x: do()` — pervasive intentional style across the UI
+    "E702",  # one-liner with `;`
+    "E722",  # bare except — defensive pattern in the disk I/O paths
+    "E741",  # ambiguous variable names (l, e) in legacy code
+    "B008",  # function call in default arg — not relevant here
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Legacy / pre-existing UI modules: enforce only real-bug rules for now.
+# F841 (unused local) is deferred here — harmless dead assignments to be
+# cleaned during the Sprint 2 refactor. Remove an entry once cleaned.
+# (main.py was reduced to a thin launcher in Sprint 6 — full ruleset applies.)
+"app_v2.py" = ["I", "UP", "B", "F841"]
+"forensics_view.py" = ["I", "UP", "B", "F841"]
+"disks_view.py" = ["I", "UP", "B", "F841"]
+"disk_ops.py" = ["I", "UP", "B", "F841"]
+"usb_view.py" = ["I", "UP", "B", "F841"]
+"linux_view.py" = ["I", "UP", "B", "F841"]
+# Phase-7 engine imports are intentionally grouped after the proxy setup.
+"forensic_engine.py" = ["I", "UP", "B", "E402"]
+"core/sys_tools.py" = ["I", "UP", "B", "F841"]
+# Verbatim-extracted legacy carving logic — kept behavior-identical, not restyled.
+"core/carving_engine.py" = ["I", "UP", "B", "F841"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["core"]
+
+# ----------------------------------------------------------------------------
+# Pytest
+# ----------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra -q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+# ----------------------------------------------------------------------------
+# Mypy — gradual typing. Scoped to the clean/core modules for now; the legacy
+# Tkinter UI is not type-checked yet. Expand `files` as modules are typed.
+# ----------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.10"
+files = ["core/format.py", "core/errors.py", "core/results.py", "core/preview.py",
+         "core/ntfs.py", "core/i18n.py", "scan_state.py", "async_reader.py"]
+ignore_missing_imports = true
+follow_imports = "silent"
+warn_unused_ignores = false
+warn_redundant_casts = true
+no_implicit_optional = true

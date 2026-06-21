@@ -21,8 +21,8 @@ Constraints:
 from __future__ import annotations
 
 import time
-import threading
-from typing import Iterator, Optional
+from collections.abc import Iterator
+from typing import Any
 
 SECTOR_SIZE = 512
 
@@ -30,9 +30,9 @@ SECTOR_SIZE = 512
 # Detect win32 availability lazily so importing this module doesn't crash
 # on systems where pywin32 is missing.
 try:
-    import win32file
-    import win32event
     import pywintypes
+    import win32event
+    import win32file
     _HAS_WIN32 = True
 except Exception:
     _HAS_WIN32 = False
@@ -48,7 +48,7 @@ class _SyncReader:
         self._start = start
         self._end = end
         self._block_size = block_size
-        self._fh = None
+        self._fh: Any = None
 
     def open(self):
         self._fh = open(self._path, 'rb')
@@ -142,7 +142,7 @@ class AsyncDiskReader:
         if self._handle is None:
             self.open()
 
-        in_flight: list[tuple[int, object, object, int]] = []  # (offset, ovl, buf, requested)
+        in_flight: list[tuple[int, Any, Any, int]] = []  # (offset, ovl, buf, requested)
         next_offset = self._start
 
         def _issue(offset: int):

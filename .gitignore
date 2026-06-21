@@ -6,6 +6,11 @@ __pycache__/
 *.so
 *.egg
 *.egg-info/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 dist/
 build/
 .eggs/
@@ -53,3 +58,26 @@ build/
 .env.*
 secrets.py
 config_local.py
+
+# Test coverage
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Installer output (Inno Setup)
+dist/installer/
+*.exe
+
+# Scratch / temp scripts & backups
+_tmp_*.py
+_gen_*.py
+_patch_*.py
+_verify_*.py
+*.bak
+*.orig
+
+# Local-only notes (kept out of the public repo)
+NOTES.md
+TODO.local.md
+ANALISIS_COMPETENCIA.md

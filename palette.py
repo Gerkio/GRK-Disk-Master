@@ -7,8 +7,6 @@ Opens centered at the top of the main window, captures focus, supports
 from __future__ import annotations
 
 import customtkinter as ctk
-import tkinter as tk
-from typing import Callable
 
 import theme as T
 
@@ -86,7 +84,7 @@ class CommandPalette(ctk.CTkToplevel):
     def _set_geometry(self, parent):
         try:
             parent.update_idletasks()
-            pw, ph = parent.winfo_width(), parent.winfo_height()
+            pw = parent.winfo_width()
             px, py = parent.winfo_rootx(), parent.winfo_rooty()
             w, h = 620, 460
             x = px + (pw - w) // 2

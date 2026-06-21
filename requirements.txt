@@ -1,5 +1,13 @@
-customtkinter
-psutil
-wmi
-pywin32
-Pillow
+# Runtime dependencies (pinned for reproducible builds).
+# Regenerate after intentional upgrades with:
+#   .venv\Scripts\python -m pip freeze
+# See pyproject.toml for the human-readable dependency declaration.
+customtkinter==5.2.2
+psutil==7.2.2
+WMI==1.5.1
+pywin32==312
+Pillow==12.2.0
+
+# Transitive (pinned so the lockfile is complete)
+darkdetect==0.8.0
+packaging==26.2

@@ -11,10 +11,9 @@ Usage:
 """
 from __future__ import annotations
 
-import customtkinter as ctk
 import tkinter as tk
-import time
-from typing import Optional
+
+import customtkinter as ctk
 
 import theme as T
 

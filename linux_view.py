@@ -15,7 +15,6 @@ from __future__ import annotations
 import customtkinter as ctk
 import threading
 import subprocess
-import json
 import webbrowser
 from typing import Optional
 

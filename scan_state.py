@@ -19,12 +19,10 @@ State schema (versioned):
 """
 from __future__ import annotations
 
-import os
-import json
-import time
 import glob
-from typing import Optional
-
+import json
+import os
+import time
 
 VERSION = 1
 
@@ -44,7 +42,7 @@ def make_path(disk_index: int, started: float) -> str:
     return os.path.join(_scans_dir(), fname)
 
 
-def save(state: dict) -> Optional[str]:
+def save(state: dict) -> str | None:
     """Persist a state dict. Returns the path on success."""
     state.setdefault('version', VERSION)
     disk = state.get('disk') or {}
@@ -63,9 +61,9 @@ def save(state: dict) -> Optional[str]:
         return None
 
 
-def load(path: str) -> Optional[dict]:
+def load(path: str) -> dict | None:
     try:
-        with open(path, 'r', encoding='utf-8') as f:
+        with open(path, encoding='utf-8') as f:
             d = json.load(f)
         if isinstance(d, dict) and d.get('version') == VERSION:
             return d
@@ -74,7 +72,7 @@ def load(path: str) -> Optional[dict]:
     return None
 
 
-def list_for_disk(disk_index: Optional[int] = None) -> list[dict]:
+def list_for_disk(disk_index: int | None = None) -> list[dict]:
     """Return [{path, mtime, ...summary fields...}] sorted newest first."""
     out = []
     for p in glob.glob(os.path.join(_scans_dir(), '*.json')):
